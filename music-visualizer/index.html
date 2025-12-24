@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>3D Music Visualizer (WebGL)</title>
+    <style>
+      body {
+        margin: 0;
+        background: black;
+        overflow: hidden;
+      }
+      input {
+        position: absolute;
+        z-index: 1;
+        top: 10px;
+        left: 10px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div id="ui">
+      <div class="brand">Neon Beats</div>
+      <div class="controls">
+        <label class="file">
+          <input type="file" id="audioFile" accept="audio/*" />
+          <span class="btn">Choose Track</span>
+        </label>
+        <button id="stopBtn" class="btn secondary">Stop</button>
+        <div id="nowPlaying" class="now">No track loaded</div>
+      </div>
+      <div class="note">Upload a song to visualize — works best with MP3/WAV</div>
+    </div>
+
+    <canvas id="glCanvas"></canvas>
+
+    <!-- ================= SHADERS ================= -->
+
+    <script id="vertexShader" type="x-shader/x-vertex">
+          #version 300 es
+      precision highp float;
+      precision highp int;
+
+          layout(location=0) in vec3 position;
+
+          uniform float uBass;
+          uniform float uMid;
+          uniform float uTime;
+          uniform int uMode; // 0 = landscape, 1 = particles
+      uniform float uBeat;
+
+          out float vIntensity;
+
+          void main() {
+              vec3 pos = position;
+              if (uMode == 0) {
+                  // landscape: displace in z and map to clip y
+                  float wave = sin(pos.x * 10.0 + uTime * 2.0) * uMid * 0.5;
+                  float beat = uBass * 2.0;
+                  float z = wave + beat * (1.0 - abs(pos.y));
+                  // simple mapping: x stays, y shifted by height
+                  gl_Position = vec4(pos.x, pos.y + z * 0.25, 0.0, 1.0);
+                  vIntensity = abs(z) + uBeat * 0.8;
+                  gl_PointSize = 2.0;
+              } else {
+                  // particles: animate upwards with sin + beat
+                  float seed = pos.z;
+                  float t = uTime * 0.6;
+                  float rise = fract(t + seed);
+                  float y = pos.y + rise * (0.6 + uBass * 2.0);
+                  y += sin((t + seed) * 6.0 + pos.x * 5.0) * uMid * 0.15;
+                  gl_Position = vec4(pos.x, y, 0.0, 1.0);
+                  vIntensity = rise + uBass * 0.5 + uMid * 0.2 + uBeat * 0.9;
+                  // particle size reacts to beat energy and audio amplitude
+                  gl_PointSize = 10.0 + vIntensity * 40.0 * (1.0 + uBeat * 1.2);
+              }
+          }
+    </script>
+
+    <script id="fragmentShader" type="x-shader/x-fragment">
+          #version 300 es
+      precision highp float;
+      precision highp int;
+
+          in float vIntensity;
+          uniform int uMode;
+          out vec4 outColor;
+
+          void main() {
+        if (uMode == 1) {
+          // particle: vertical amplitude bar sprite with glow
+          vec2 coord = gl_PointCoord;
+          // narrow vertical bar in the center
+          float xoff = abs(coord.x - 0.5);
+          float bar = 1.0 - smoothstep(0.0, 0.45, xoff);
+          // vertical falloff for glow
+          float yfade = smoothstep(1.0, 0.0, coord.y);
+          float glow = exp(-xoff * 12.0) * vIntensity * 2.0 * yfade;
+          vec3 core = mix(vec3(0.2,0.0,0.8), vec3(1.0,0.4,1.0), vIntensity);
+          float alpha = clamp(bar * (0.6 + vIntensity) + glow * 0.6, 0.0, 1.0);
+          outColor = vec4(core * (0.6 + vIntensity) + vec3(1.0,0.5,1.0) * glow, alpha);
+        } else {
+            // landscape point color — render as vertical amplitude bars using point coord
+            vec2 coord = gl_PointCoord;
+            // make a vertical stripe: stronger in center x
+            float stripe = smoothstep(0.5, 0.2, 1.0 - abs(coord.x - 0.5) * 2.0);
+            vec3 c = mix(vec3(0.02,0.0,0.2), vec3(0.2,0.8,1.0), vIntensity);
+            float alpha = 0.6 * stripe + 0.4 * vIntensity;
+            outColor = vec4(c * (0.5 + vIntensity), alpha);
+              }
+          }
+    </script>
+
+    <!-- ================= JS FILES ================= -->
+
+    <script src="audio.js"></script>
+    <script src="beat.js"></script>
+    <script src="dataset.js"></script>
+    <script src="gl.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>
+
+<style>
+  /* Fancy neon UI */
+  #ui{
+    position: absolute;
+    left: 20px;
+    top: 20px;
+    z-index: 5;
+    color: #e9f2ff;
+    font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    text-shadow: 0 2px 12px rgba(138,43,226,0.6);
+  }
+  .brand{font-size:20px; font-weight:700; color:#fff; margin-bottom:8px;}
+  .controls{display:flex; align-items:center; gap:10px;}
+  .btn{background:linear-gradient(90deg,#7b2cff,#00d4ff); padding:8px 12px; border-radius:10px; color:#fff; cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,0.45);}
+  .btn.secondary{background:transparent; border:1px solid rgba(255,255,255,0.08);}
+  .file input{display:none}
+  .now{font-size:12px; color:#cbe9ff; margin-left:6px}
+  .note{font-size:12px; margin-top:6px; color:rgba(200,230,255,0.8)}
+  canvas{display:block}
+</style>
